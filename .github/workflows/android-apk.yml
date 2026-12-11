@@ -1,4 +1,4 @@
-name: Android APK
+name: VNSRB Android and Linux packages
 
 on:
   push:
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-apk-${{ github.ref }}
+  group: vnsrb-packages-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -140,5 +140,109 @@ jobs:
         with:
           name: VNSRB-android-${{ steps.app-version.outputs.version_name }}-run-${{ github.run_number }}
           path: dist/*-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+  build-linux-appimage:
+    name: Build Linux AppImage
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+
+    steps:
+      # actions/checkout v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      # subosito/flutter-action v2.23.0
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: "3.29.3"
+          cache: true
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            liblzma-dev \
+            libsecret-1-dev
+
+      - name: Read app version
+        id: app-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version_line="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$/\1 \2/p' pubspec.yaml)"
+          if [[ -z "$version_line" ]]; then
+            echo "Could not read version and build number from pubspec.yaml." >&2
+            exit 1
+          fi
+          read -r version_name base_build_number <<< "$version_line"
+          build_number=$((base_build_number + GITHUB_RUN_NUMBER))
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      - name: Build Linux release bundle
+        run: >-
+          flutter build linux --release --no-pub
+          --build-name="${{ steps.app-version.outputs.version_name }}"
+          --build-number="${{ steps.app-version.outputs.build_number }}"
+
+      - name: Download and verify appimagetool 1.9.1
+        shell: bash
+        run: |
+          set -euo pipefail
+          tool_path="$RUNNER_TEMP/appimagetool-x86_64.AppImage"
+          curl --fail --location --silent --show-error --retry 3 \
+            "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage" \
+            --output "$tool_path"
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  $tool_path" \
+            | sha256sum --check --status
+          chmod 0755 "$tool_path"
+          echo "APPIMAGETOOL=$tool_path" >> "$GITHUB_ENV"
+
+      - name: Package AppImage
+        run: linux/package-appimage.sh
+
+      - name: Stage AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp "build/appimage/VNSRB-${{ steps.app-version.outputs.version_name }}-x86_64.AppImage" \
+            "dist/VNSRB-${{ steps.app-version.outputs.version_name }}-${GITHUB_RUN_NUMBER}-x86_64.AppImage"
+
+      - name: Summarize AppImage
+        shell: bash
+        run: |
+          set -euo pipefail
+          appimage="$(find dist -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          if [[ -z "$appimage" ]]; then
+            echo "No Linux AppImage was produced." >&2
+            exit 1
+          fi
+          {
+            echo "## Linux AppImage"
+            echo
+            echo "Version: ${{ steps.app-version.outputs.version_name }} (build ${{ steps.app-version.outputs.build_number }})"
+            echo
+            echo "AppImage: $(basename "$appimage") ($(du -h "$appimage" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload Linux AppImage artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: VNSRB-linux-${{ steps.app-version.outputs.version_name }}-run-${{ github.run_number }}
+          path: dist/*.AppImage
           if-no-files-found: error
           retention-days: 30

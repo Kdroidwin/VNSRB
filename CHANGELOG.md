@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added a GitHub Actions workflow that requires the persistent release signing key and builds downloadable signed release APKs.
-- Documented how end users download and install release-signed APK artifacts.
+- Added a GitHub Actions workflow that requires the persistent release signing key for Android APKs and also packages a Linux x86_64 AppImage.
+- Documented how end users download and install the Android APK and Linux AppImage artifacts.
 
 ## [4.2.0] - 2026-11-20
 

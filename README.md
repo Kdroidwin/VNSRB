@@ -34,7 +34,7 @@ est. read time: <b>6.5 minutes</b>
   <summary>Index</summary>
   <ol>
     <li><a href="#quick-start">Quick start</a></li>
-    <li><a href="#download-an-apk-built-by-github-actions">Download an APK built by GitHub Actions</a></li>
+    <li><a href="#download-builds-made-by-github-actions">Download builds made by GitHub Actions</a></li>
     <li>
     <a href="#disclaimer">Disclaimer</a>
     <li> <a href="#about-the-project">About the project</a></li>
@@ -70,16 +70,21 @@ VNSRB currently provides Android and Linux builds. Other Flutter targets may nee
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 
-## Download an APK built by GitHub Actions
+## Download builds made by GitHub Actions
 
-The repository builds a release-signed APK when code is pushed to `master`, a `v*` tag is pushed, or a repository maintainer starts the **Android APK** workflow manually. The APK is attached to the workflow run as a temporary artifact; it is not automatically published as a GitHub Release.
+The repository builds a release-signed Android APK and a Linux x86_64 AppImage when code is pushed to `master`, a `v*` tag is pushed, or a repository maintainer starts the **VNSRB Android and Linux packages** workflow manually. The files are attached to the workflow run as temporary artifacts; they are not automatically published as a GitHub Release.
 
-1. Open the [Android APK workflow](https://github.com/Kdroidwin/VNSRB/actions/workflows/android-apk.yml).
+1. Open the [VNSRB Android and Linux packages workflow](https://github.com/Kdroidwin/VNSRB/actions/workflows/android-apk.yml).
 2. Select the latest successful run on `master` or the version tag you want.
-3. In the run page's **Artifacts** section, download `VNSRB-android-<version>-run-<number>`.
-4. Extract the downloaded ZIP and install the `*-release.apk` file on your Android device.
+3. In the run page's **Artifacts** section, download `VNSRB-android-<version>-run-<number>` for Android or `VNSRB-linux-<version>-run-<number>` for Linux.
+4. Extract the downloaded ZIP. On Android, install the `*-release.apk` file. On Linux, make the `*.AppImage` executable and launch it, for example:
 
-Android may ask you to allow installation from your browser or file manager. Builds use the repository's persistent release key, so they can update an existing VNSRB installation signed with that same key. The artifact expires after 30 days. For a published version, use the APK attached to a [GitHub Release](https://github.com/Kdroidwin/VNSRB/releases) when available.
+   ```sh
+   chmod +x VNSRB-*-x86_64.AppImage
+   ./VNSRB-*-x86_64.AppImage
+   ```
+
+Android may ask you to allow installation from your browser or file manager. Builds use the repository's persistent release key, so they can update an existing VNSRB installation signed with that same key. The Linux AppImage requires GTK 3 and libsecret runtime libraries. Artifacts expire after 30 days. For published versions, use the files attached to a [GitHub Release](https://github.com/Kdroidwin/VNSRB/releases) when available.
 
 ### Release APK signing for repository maintainers
 
