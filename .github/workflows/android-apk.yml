@@ -1,0 +1,144 @@
+name: Android APK
+
+on:
+  push:
+    branches:
+      - master
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-android-apk:
+    name: Build signed Android APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      # actions/checkout v7.0.1
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      # actions/setup-java v6.3.0
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Prepare required release signing key
+        id: signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for secret_name in \
+            ANDROID_KEYSTORE_BASE64 \
+            ANDROID_KEYSTORE_PASSWORD \
+            ANDROID_KEY_ALIAS \
+            ANDROID_KEY_PASSWORD; do
+            if [[ -z "${!secret_name:-}" ]]; then
+              echo "Missing required Actions secret: $secret_name" >&2
+              exit 1
+            fi
+          done
+
+          keystore_path="$RUNNER_TEMP/vnsrb-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore_path"
+          if [[ ! -s "$keystore_path" ]]; then
+            echo "The decoded release keystore is empty." >&2
+            exit 1
+          fi
+          keytool -list -keystore "$keystore_path" \
+            -storepass:env ANDROID_KEYSTORE_PASSWORD \
+            -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "keystore_path=$keystore_path" >> "$GITHUB_OUTPUT"
+
+      # android-actions/setup-android v4.0.4
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;36.0.0"
+
+      # subosito/flutter-action v2.23.0
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: "3.29.3"
+          cache: true
+
+      - name: Read app version
+        id: app-version
+        shell: bash
+        run: |
+          set -euo pipefail
+          version_line="$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$/\1 \2/p' pubspec.yaml)"
+          if [[ -z "$version_line" ]]; then
+            echo "Could not read version and build number from pubspec.yaml." >&2
+            exit 1
+          fi
+          read -r version_name base_build_number <<< "$version_line"
+          build_number=$((base_build_number + GITHUB_RUN_NUMBER))
+          echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
+
+      - name: Get Flutter dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        env:
+          VNP_KEYSTORE_PATH: ${{ steps.signing.outputs.keystore_path }}
+          VNP_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VNP_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          VNP_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: >-
+          flutter build apk --release --no-pub
+          --build-name="${{ steps.app-version.outputs.version_name }}"
+          --build-number="${{ steps.app-version.outputs.build_number }}"
+
+      - name: Stage release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp build/app/outputs/flutter-apk/app-release.apk \
+            "dist/VNSRB-${{ steps.app-version.outputs.version_name }}-${GITHUB_RUN_NUMBER}-release.apk"
+
+      - name: Summarize APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="$(find dist -maxdepth 1 -type f -name '*-release.apk' -print -quit)"
+          if [[ -z "$apk" ]]; then
+            echo "No release APK was produced." >&2
+            exit 1
+          fi
+          {
+            echo "## Signed Android APK"
+            echo
+            echo "Version: ${{ steps.app-version.outputs.version_name }} (build ${{ steps.app-version.outputs.build_number }})"
+            echo
+            echo "APK: $(basename "$apk") ($(du -h "$apk" | cut -f1))"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # actions/upload-artifact v7.0.2
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: VNSRB-android-${{ steps.app-version.outputs.version_name }}-run-${{ github.run_number }}
+          path: dist/*-release.apk
+          if-no-files-found: error
+          retention-days: 30
